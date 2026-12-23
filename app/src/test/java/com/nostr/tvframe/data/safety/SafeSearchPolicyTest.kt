@@ -96,6 +96,24 @@ class SafeSearchPolicyTest {
     }
 
     @Test
+    fun blockedObjectNameDropsTheResult() {
+        assertFalse(
+            strict.isResultAllowed(
+                categories = listOf("Category:Louvre"),
+                title = "File:Museum_1234.jpg",
+                objectName = "Reclining nude study"
+            )
+        )
+        assertTrue(
+            strict.isResultAllowed(
+                categories = listOf("Category:Louvre"),
+                title = "File:Museum_1234.jpg",
+                objectName = "Sunset over Mont Blanc"
+            )
+        )
+    }
+
+    @Test
     fun unknownCategoriesAreDroppedInStrictMode() {
         assertFalse(strict.isResultAllowed(null, "File:Beach.jpg"))
         assertTrue(strict.isResultAllowed(emptyList(), "File:Beach.jpg"))

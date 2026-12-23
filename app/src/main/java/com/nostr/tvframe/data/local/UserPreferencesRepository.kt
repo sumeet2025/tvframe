@@ -230,7 +230,7 @@ class UserPreferencesRepository(private val context: Context) {
         } else {
             setOf(enumOrDefault(prefs[Keys.ACTIVE_CATEGORY], WikimediaCategoryFilter.PICTURES_OF_THE_DAY))
         }
-        // The Play build has no Custom Search; ignore it if it was selected in the GitHub APK.
+        // Drop any category disabled by the current flavor.
         return StoreFlavor.sanitizeCategories(raw)
     }
 

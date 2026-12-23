@@ -9,12 +9,12 @@ import com.nostr.tvframe.domain.model.WikimediaCategoryFilter
  */
 object StoreFlavor {
     /** GitHub build only: offer the "Grant All-Files Access" button for USB drives. */
-    val allowAllFilesAccess: Boolean = BuildConfig.ALLOW_ALL_FILES_ACCESS
+    val allowAllFilesAccess: Boolean = AllFilesAccessHelper.isSupported
 
     /** GitHub build only: show the Lightning zap address and QR code in About. */
     val showLightningZap: Boolean = BuildConfig.SHOW_LIGHTNING_ZAP
 
-    /** GitHub build only: free-text "Custom Search" on Wikimedia Commons. */
+    /** Custom Search on Wikimedia Commons (open on GitHub, family-safe on Play). */
     val allowCustomSearch: Boolean = BuildConfig.ALLOW_CUSTOM_SEARCH
 
     /** The Wikimedia categories this build offers. */

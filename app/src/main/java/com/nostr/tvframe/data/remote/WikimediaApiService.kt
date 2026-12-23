@@ -136,7 +136,7 @@ object WikimediaClient {
                 val req = chain.request().newBuilder()
                     .header(
                         "User-Agent",
-                        "TVFrame/${BuildConfig.VERSION_NAME} (Android TV; https://primal.net/s; s@primal.net)"
+                        "TVFrame/${BuildConfig.VERSION_NAME} (Android TV; https://primal.net/s)"
                     )
                     .build()
                 chain.proceed(req)

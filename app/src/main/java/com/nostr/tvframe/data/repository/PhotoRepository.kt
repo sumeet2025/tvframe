@@ -227,7 +227,10 @@ class PhotoRepository(
                         val entities = response.query?.pages?.values.orEmpty()
                             .sortedBy { it.index } // keep Commons' relevance order
                             // Play build: drop anything in a blocked category (or with unknown categories)
-                            .filter { page -> safeSearch.isResultAllowed(page.categories?.map { it.title }, page.title) }
+                            .filter { page ->
+                                val objectName = page.imageinfo?.firstOrNull()?.extmetadata?.objectName?.value.orEmpty()
+                                safeSearch.isResultAllowed(page.categories?.map { it.title }, page.title, objectName)
+                            }
                             .mapNotNull { page -> WikimediaClient.mapDtoToEntity(page, category.name) }
                             .filter { entity -> matchesResolutionAndOrientation(entity, prefs) }
                         val ids = entities.map { it.id }

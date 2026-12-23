@@ -51,7 +51,7 @@
         <service
             android:name=".service.PhotoDreamService"
             android:exported="true"
-            android:icon="@drawable/tv_banner"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/dream_service_name"
             android:permission="android.permission.BIND_DREAM_SERVICE">
             <intent-filter>
@@ -62,24 +62,6 @@
                 android:name="android.service.dream"
                 android:resource="@xml/dream_info" />
         </service>
-
-        <!-- Hot-Plug USB Mass Storage BroadcastReceiver -->
-        <receiver
-            android:name=".receiver.UsbHotPlugReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MEDIA_MOUNTED" />
-                <action android:name="android.intent.action.MEDIA_UNMOUNTED" />
-                <action android:name="android.intent.action.MEDIA_EJECT" />
-                <action android:name="android.intent.action.MEDIA_BAD_REMOVAL" />
-                <action android:name="android.intent.action.MEDIA_REMOVED" />
-                <data android:scheme="file" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
-                <action android:name="android.hardware.usb.action.USB_DEVICE_DETACHED" />
-            </intent-filter>
-        </receiver>
 
     </application>
 
