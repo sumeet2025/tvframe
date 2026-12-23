@@ -104,16 +104,12 @@ class UsbStorageDataSource(
     }
 
     /**
-     * Checks if the user has granted All-Files Access (`MANAGE_EXTERNAL_STORAGE`) on Android 11/12+
-     * so the app can browse arbitrary user folders on a plugged-in USB drive.
+     * Checks if the user has granted All-Files Access (`MANAGE_EXTERNAL_STORAGE`) in the GitHub
+     * build so the app can browse arbitrary user folders on a plugged-in USB drive.
+     * Always false in the Play build.
      */
-    fun hasAllFilesAccessPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            true
-        }
-    }
+    fun hasAllFilesAccessPermission(): Boolean =
+        com.nostr.tvframe.util.AllFilesAccessHelper.hasPermission()
 
     /**
      * Returns an app-writable cache directory on the mounted USB drive if available,

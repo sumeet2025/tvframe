@@ -17,10 +17,14 @@ interface SafeSearchPolicy {
     fun customSearchQuery(userQuery: String): String
 
     /**
-     * Whether a result with these categories (and file title) may be shown. `null` categories
-     * means they weren't returned for this result; a strict policy rejects those too.
+     * Whether a result with these categories (and file title / object name) may be shown.
+     * `null` categories means they weren't returned for this result; a strict policy rejects those too.
      */
-    fun isResultAllowed(categories: List<String>?, title: String = ""): Boolean
+    fun isResultAllowed(
+        categories: List<String>?,
+        title: String = "",
+        objectName: String = ""
+    ): Boolean
 
     companion object {
         const val BLOCKED_QUERY_MESSAGE = "That search isn't available. Try another word."
@@ -32,7 +36,7 @@ object PassthroughSafeSearchPolicy : SafeSearchPolicy {
     override val isStrict = false
     override fun isQueryAllowed(query: String) = true
     override fun customSearchQuery(userQuery: String) = "${userQuery.trim()} filetype:bitmap"
-    override fun isResultAllowed(categories: List<String>?, title: String) = true
+    override fun isResultAllowed(categories: List<String>?, title: String, objectName: String) = true
 }
 
 /**
@@ -60,9 +64,14 @@ object StrictSafeSearchPolicy : SafeSearchPolicy {
     override fun customSearchQuery(userQuery: String): String =
         "${sanitizeForCirrus(userQuery)} filetype:bitmap ${SafeSearchBlocklists.CURATED_CATEGORIES_KEYWORD}"
 
-    override fun isResultAllowed(categories: List<String>?, title: String): Boolean {
+    override fun isResultAllowed(
+        categories: List<String>?,
+        title: String,
+        objectName: String
+    ): Boolean {
         if (categories == null) return false
         if (isBlockedName(title.removePrefix("File:"))) return false
+        if (objectName.isNotBlank() && isBlockedName(objectName)) return false
         return categories.none { isBlockedName(it.removePrefix("Category:")) }
     }
 

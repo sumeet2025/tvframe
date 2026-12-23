@@ -1,12 +1,20 @@
 package com.nostr.tvframe.ui.screens
 
+import android.view.KeyEvent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -36,16 +45,19 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.text.KeyboardActions
@@ -92,8 +104,10 @@ import com.nostr.tvframe.ui.theme.TvTextPrimary
 import com.nostr.tvframe.ui.theme.TvTextSecondary
 import com.nostr.tvframe.ui.theme.TvZapGold
 import com.nostr.tvframe.ui.theme.tvFocusableCard
+import com.nostr.tvframe.util.FlavorAboutConfig
 import com.nostr.tvframe.util.QrCodeGenerator
 import com.nostr.tvframe.util.StoreFlavor
+import kotlinx.coroutines.launch
 
 enum class TvNavTab(val title: String) {
     GALLERY("🖼 Gallery & Filters"),
@@ -101,7 +115,7 @@ enum class TvNavTab(val title: String) {
     STORAGE_SMB("💾 USB & SMB NAS"),
     OVERLAY_STUDIO("🎨 Overlay Studio"),
     TV_SETUP_GUIDE("📺 TV Setup"),
-    ABOUT_NOSTR(if (StoreFlavor.showLightningZap) "⚡ About & Zaps" else "ℹ About")
+    ABOUT_NOSTR(FlavorAboutConfig.tabTitle)
 }
 
 @Composable
@@ -130,6 +144,7 @@ fun MainTvScreen(
     var isFullscreenSlideshowActive by remember { mutableStateOf(false) }
     // Photo the slideshow opens on: the one tapped in the Gallery, or null for "from the start".
     var slideshowStartId by remember { mutableStateOf<String?>(null) }
+    var pendingConfirm by remember { mutableStateOf<ConfirmAction?>(null) }
 
     if (isFullscreenSlideshowActive) {
         SlideshowRenderer(
@@ -154,200 +169,239 @@ fun MainTvScreen(
         )
     }
 
-    CompositionLocalProvider(LocalDensity provides scaledDensity) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(TvBackgroundDark)
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-        ) {
-            // Top Header Bar with Quick UI Size Button & Start Slideshow Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+    // Keep Android TV's ~5% overscan safe margin in base density so it never shrinks when
+    // the user picks Compact UI scale or overflows at Extra Large.
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TvBackgroundDark)
+            .padding(horizontal = 40.dp, vertical = 24.dp)
+    ) {
+        CompositionLocalProvider(LocalDensity provides scaledDensity) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top Header Bar with Quick UI Size Button & Start Slideshow Button
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "TVFrame",
-                        color = TvTextPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = "v${BuildConfig.VERSION_NAME}",
-                        color = TvFocusAccent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .background(Color(0xFF1E293B), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                    Text(
-                        text = "Wikimedia • USB • SMB NAS • Android TV & Google TV",
-                        color = TvTextSecondary,
-                        fontSize = 13.sp
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // Quick UI / Menu Scale Toggle right in the top bar
-                    TvActionButton(
-                        label = "🔍 UI Size: ${prefs.uiScale.label}",
-                        accentColor = TvZapGold,
-                        onClick = { viewModel.cycleUiScale() }
-                    )
-
-                    TvActionButton(
-                        label = "▶ Start Live Slideshow (${playlist.size})",
-                        accentColor = TvFocusAccent,
-                        onClick = {
-                            slideshowStartId = null
-                            isFullscreenSlideshowActive = true
-                        }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // All 6 Navigation Tabs in a balanced Row with inner padding so no pill is ever clipped at the screen edge
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp, vertical = 2.dp)
-            ) {
-                TvNavTab.entries.forEach { tab ->
-                    val selected = tab == currentTab
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .tvFocusableCard(cornerRadiusDp = 999)
-                            .background(
-                                if (selected) TvFocusAccent.copy(alpha = 0.24f) else TvSurfaceCard,
-                                RoundedCornerShape(999.dp)
-                            )
-                            .clickable { currentTab = tab }
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = tab.title,
-                            color = if (selected) TvFocusAccent else TvTextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = "TVFrame",
+                            color = TvTextPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            color = TvFocusAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .background(Color(0xFF1E293B), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                        Text(
+                            text = "Wikimedia • USB • SMB NAS • Android TV & Google TV",
+                            color = TvTextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Quick UI / Menu Scale Toggle right in the top bar
+                        TvActionButton(
+                            label = "🔍 UI Size: ${prefs.uiScale.label}",
+                            accentColor = TvZapGold,
+                            onClick = { viewModel.cycleUiScale() }
+                        )
+
+                        TvActionButton(
+                            label = "▶ Start Live Slideshow (${playlist.size})",
+                            accentColor = TvFocusAccent,
+                            onClick = {
+                                slideshowStartId = null
+                                isFullscreenSlideshowActive = true
+                            }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // All 6 Navigation Tabs in a balanced Row with inner padding so no pill is ever clipped at the screen edge
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp, vertical = 2.dp)
+                ) {
+                    TvNavTab.entries.forEach { tab ->
+                        val selected = tab == currentTab
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .tvFocusableCard(cornerRadiusDp = 999)
+                                .background(
+                                    if (selected) TvFocusAccent.copy(alpha = 0.24f) else TvSurfaceCard,
+                                    RoundedCornerShape(999.dp)
+                                )
+                                .clickable { currentTab = tab }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = tab.title,
+                                color = if (selected) TvFocusAccent else TvTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Optional Status / USB Hot-Plug Toast Banner
+                val activeMessage = statusToast ?: usbBanner
+                if (!activeMessage.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF1E293B), RoundedCornerShape(8.dp))
+                            .border(1.dp, TvFocusAccent, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = activeMessage,
+                            color = TvTextPrimary,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        )
+                        TvActionButton(
+                            label = "Dismiss",
+                            onClick = { viewModel.dismissToast() }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Main Content Area
+                Box(modifier = Modifier.weight(1f)) {
+                    when (currentTab) {
+                        TvNavTab.GALLERY -> GalleryAndFiltersTab(
+                            prefs = prefs,
+                            playlist = playlist,
+                            selectedGalleryIds = selectedGalleryIds,
+                            isRefreshing = isRefreshing,
+                            syncStatus = syncStatus,
+                            syncScheduleLine = syncScheduleLine,
+                            activeQueryLabel = activeQueryLabel,
+                            onToggleCategory = { viewModel.toggleCategory(it) },
+                            onSubmitCustomSearch = { viewModel.submitCustomSearch(it) },
+                            onSelectFilters = { orientation, resFloor ->
+                                viewModel.updatePhotoFilters(orientation, resFloor)
+                            },
+                            onSelectDisplayMode = { viewModel.updatePhotoDisplayMode(it) },
+                            onSelectPhotosPerSync = { viewModel.updatePhotosPerSync(it) },
+                            onRefresh = { viewModel.refreshSources() },
+                            onToggleFavorite = { viewModel.togglePhotoFavorite(it) },
+                            onDeleteSinglePhoto = { viewModel.deleteSinglePhoto(it.id) },
+                            onToggleGallerySelect = { viewModel.toggleGallerySelection(it) },
+                            onSelectAllGallery = { viewModel.selectAllGalleryPhotos() },
+                            onClearGallerySelect = { viewModel.clearGallerySelection() },
+                            onDeleteSelectedGallery = { viewModel.deleteSelectedGalleryPhotos() },
+                            onDeleteAllNonFavorites = {
+                                pendingConfirm = ConfirmAction(
+                                    title = "Clear all non-favorite photos?",
+                                    message = "Every non-favorite photo will be removed from the gallery. Your favorites stay untouched.",
+                                    confirmLabel = "Clear Non-Favorites",
+                                    onConfirm = { viewModel.deleteAllNonFavoriteGalleryPhotos() }
+                                )
+                            },
+                            seenCount = seenCount,
+                            onResetSeenHistory = {
+                                pendingConfirm = ConfirmAction(
+                                    title = "Reset seen history?",
+                                    message = "TVFrame will forget the $seenCount photos it has downloaded before, so future syncs can bring them back.",
+                                    confirmLabel = "Reset History",
+                                    onConfirm = { viewModel.resetSeenHistory() }
+                                )
+                            },
+                            onLaunchSlideshowAt = { photoId ->
+                                slideshowStartId = photoId
+                                isFullscreenSlideshowActive = true
+                            }
+                        )
+
+                        TvNavTab.FAVORITES -> FavoritesTab(
+                            favorites = favorites,
+                            selectedIds = selectedFavIds,
+                            prefs = prefs,
+                            onToggleSelect = { viewModel.toggleFavoriteSelection(it) },
+                            onSelectAll = { viewModel.selectAllFavorites() },
+                            onClearSelection = { viewModel.clearFavoriteSelection() },
+                            onDeleteSelected = { deleteDisk -> viewModel.deleteSelectedFavorites(deleteDisk) },
+                            onDeleteAll = { deleteDisk ->
+                                pendingConfirm = ConfirmAction(
+                                    title = "Delete all ${favorites.size} favorites?",
+                                    message = "This permanently removes every saved favorite from TVFrame. You can't undo this.",
+                                    confirmLabel = "Delete All Favorites",
+                                    onConfirm = { viewModel.deleteAllFavorites(deleteDisk) }
+                                )
+                            },
+                            onDeleteSinglePhoto = { viewModel.deleteSinglePhoto(it.id) },
+                            onSelectScreensaverMode = { viewModel.updateScreensaverMode(it) },
+                            onLaunchSlideshow = {
+                                slideshowStartId = null
+                                isFullscreenSlideshowActive = true
+                            }
+                        )
+
+                        TvNavTab.STORAGE_SMB -> StorageAndSmbTab(
+                            viewModel = viewModel,
+                            prefs = prefs,
+                            usbVolumes = usbVolumes.map { "${it.displayName} (${it.freeSpaceMb} MB free) — ${it.rootPath}" to it.rootPath },
+                            cacheUsageMb = cacheUsageMb,
+                            onRequestUsbSafPicker = onRequestUsbSafPicker,
+                            onRequestAllFilesPermission = onRequestAllFilesPermission
+                        )
+
+                        TvNavTab.OVERLAY_STUDIO -> OverlayStudioTab(
+                            prefs = prefs,
+                            viewModel = viewModel
+                        )
+
+                        TvNavTab.TV_SETUP_GUIDE -> TvSetupGuideTab(
+                            onOpenSystemDreamSettings = onOpenSystemDreamSettings,
+                            onLaunchPreview = {
+                                slideshowStartId = null
+                                isFullscreenSlideshowActive = true
+                            }
+                        )
+
+                        TvNavTab.ABOUT_NOSTR -> AboutMeNostrZapsTab()
                     }
                 }
             }
 
-            // Optional Status / USB Hot-Plug Toast Banner
-            val activeMessage = statusToast ?: usbBanner
-            if (!activeMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF1E293B), RoundedCornerShape(8.dp))
-                        .border(1.dp, TvFocusAccent, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(text = activeMessage, color = TvTextPrimary, fontSize = 13.sp)
-                    TvActionButton(
-                        label = "Dismiss",
-                        onClick = { viewModel.dismissToast() }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Main Content Area
-            Box(modifier = Modifier.weight(1f)) {
-                when (currentTab) {
-                    TvNavTab.GALLERY -> GalleryAndFiltersTab(
-                        prefs = prefs,
-                        playlist = playlist,
-                        selectedGalleryIds = selectedGalleryIds,
-                        isRefreshing = isRefreshing,
-                        syncStatus = syncStatus,
-                        syncScheduleLine = syncScheduleLine,
-                        activeQueryLabel = activeQueryLabel,
-                        onToggleCategory = { viewModel.toggleCategory(it) },
-                        onSubmitCustomSearch = { viewModel.submitCustomSearch(it) },
-                        onSelectFilters = { orientation, resFloor ->
-                            viewModel.updatePhotoFilters(orientation, resFloor)
-                        },
-                        onSelectDisplayMode = { viewModel.updatePhotoDisplayMode(it) },
-                        onSelectPhotosPerSync = { viewModel.updatePhotosPerSync(it) },
-                        onRefresh = { viewModel.refreshSources() },
-                        onToggleFavorite = { viewModel.togglePhotoFavorite(it) },
-                        onDeleteSinglePhoto = { viewModel.deleteSinglePhoto(it.id) },
-                        onToggleGallerySelect = { viewModel.toggleGallerySelection(it) },
-                        onSelectAllGallery = { viewModel.selectAllGalleryPhotos() },
-                        onClearGallerySelect = { viewModel.clearGallerySelection() },
-                        onDeleteSelectedGallery = { viewModel.deleteSelectedGalleryPhotos() },
-                        onDeleteAllNonFavorites = { viewModel.deleteAllNonFavoriteGalleryPhotos() },
-                        seenCount = seenCount,
-                        onResetSeenHistory = { viewModel.resetSeenHistory() },
-                        onLaunchSlideshowAt = { photoId ->
-                            slideshowStartId = photoId
-                            isFullscreenSlideshowActive = true
-                        }
-                    )
-
-                    TvNavTab.FAVORITES -> FavoritesTab(
-                        favorites = favorites,
-                        selectedIds = selectedFavIds,
-                        prefs = prefs,
-                        onToggleSelect = { viewModel.toggleFavoriteSelection(it) },
-                        onSelectAll = { viewModel.selectAllFavorites() },
-                        onClearSelection = { viewModel.clearFavoriteSelection() },
-                        onDeleteSelected = { deleteDisk -> viewModel.deleteSelectedFavorites(deleteDisk) },
-                        onDeleteAll = { deleteDisk -> viewModel.deleteAllFavorites(deleteDisk) },
-                        onDeleteSinglePhoto = { viewModel.deleteSinglePhoto(it.id) },
-                        onSelectScreensaverMode = { viewModel.updateScreensaverMode(it) },
-                        onLaunchSlideshow = {
-                            slideshowStartId = null
-                            isFullscreenSlideshowActive = true
-                        }
-                    )
-
-                    TvNavTab.STORAGE_SMB -> StorageAndSmbTab(
-                        viewModel = viewModel,
-                        prefs = prefs,
-                        usbVolumes = usbVolumes.map { "${it.displayName} (${it.freeSpaceMb} MB free) — ${it.rootPath}" to it.rootPath },
-                        cacheUsageMb = cacheUsageMb,
-                        onRequestUsbSafPicker = onRequestUsbSafPicker,
-                        onRequestAllFilesPermission = onRequestAllFilesPermission
-                    )
-
-                    TvNavTab.OVERLAY_STUDIO -> OverlayStudioTab(
-                        prefs = prefs,
-                        viewModel = viewModel
-                    )
-
-                    TvNavTab.TV_SETUP_GUIDE -> TvSetupGuideTab(
-                        onOpenSystemDreamSettings = onOpenSystemDreamSettings,
-                        onLaunchPreview = {
-                            slideshowStartId = null
-                            isFullscreenSlideshowActive = true
-                        }
-                    )
-
-                    TvNavTab.ABOUT_NOSTR -> AboutMeNostrZapsTab()
-                }
+            pendingConfirm?.let { action ->
+                TvConfirmDialog(
+                    action = action,
+                    onDismiss = { pendingConfirm = null }
+                )
             }
         }
     }
@@ -745,13 +799,38 @@ private fun StorageAndSmbTab(
     onRequestUsbSafPicker: () -> Unit,
     onRequestAllFilesPermission: () -> Unit
 ) {
-    val savedCreds = remember { viewModel.getSavedSmbCredentials() }
     var smbHost by remember(prefs.smbHostIp) { mutableStateOf(prefs.smbHostIp) }
     var smbShare by remember(prefs.smbShareAndPath) { mutableStateOf(prefs.smbShareAndPath) }
     var smbAuthMode by remember(prefs.smbAuthMode) { mutableStateOf(prefs.smbAuthMode) }
-    var smbDomain by remember { mutableStateOf(savedCreds.domain) }
-    var smbUser by remember { mutableStateOf(savedCreds.username) }
-    var smbPassword by remember { mutableStateOf(savedCreds.password) }
+    var smbDomain by remember { mutableStateOf("") }
+    var smbUser by remember { mutableStateOf("") }
+    var smbPassword by remember { mutableStateOf("") }
+
+    // Load encrypted SMB credentials off the main thread so Keystore access never stalls UI.
+    LaunchedEffect(Unit) {
+        val creds = viewModel.loadSavedSmbCredentials()
+        smbDomain = creds.domain
+        smbUser = creds.username
+        smbPassword = creds.password
+    }
+
+    val smbFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        focusedBorderColor = TvFocusAccent,
+        unfocusedBorderColor = Color(0xFF475569)
+    )
+
+    val submitSmb = {
+        viewModel.saveAndTestSmbShare(
+            hostIp = smbHost,
+            shareAndPath = smbShare,
+            authMode = smbAuthMode,
+            domain = smbDomain,
+            username = smbUser,
+            password = smbPassword
+        )
+    }
 
     Row(
         modifier = Modifier.fillMaxSize(),
@@ -792,15 +871,6 @@ private fun StorageAndSmbTab(
                     label = "Pick USB Folder (SAF)",
                     onClick = onRequestUsbSafPicker
                 )
-                if (!viewModel.canRequestAllFilesAccess) {
-                    Text(
-                        text = "If your TV has no folder picker and USB photos don't show up, message me on Nostr " +
-                            "(${stringResource(R.string.nostr_primal_display)}) and I'll help.",
-                        color = TvTextSecondary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.align(Alignment.CenterVertically)
-                    )
-                }
                 if (viewModel.canRequestAllFilesAccess && !viewModel.hasAllFilesAccess()) {
                     TvActionButton(
                         label = "Grant All-Files Access",
@@ -808,6 +878,14 @@ private fun StorageAndSmbTab(
                         onClick = onRequestAllFilesPermission
                     )
                 }
+            }
+
+            if (!viewModel.canRequestAllFilesAccess) {
+                Text(
+                    text = "Tip: if your TV has no folder picker, copy photos into Android/data/${BuildConfig.APPLICATION_ID}/files on your USB drive, or use a Network Share (SMB).",
+                    color = TvTextSecondary,
+                    fontSize = 12.sp
+                )
             }
 
             Text(
@@ -890,6 +968,11 @@ private fun StorageAndSmbTab(
                 onValueChange = { smbHost = it },
                 label = { Text("NAS / PC Host IP (e.g., 192.168.1.50)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    imeAction = ImeAction.Next,
+                    autoCorrectEnabled = false
+                ),
+                colors = smbFieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -898,6 +981,14 @@ private fun StorageAndSmbTab(
                 onValueChange = { smbShare = it },
                 label = { Text("Share Name & Folder Path (e.g., Photos/TVWallpapers)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    imeAction = if (smbAuthMode == SmbAuthMode.USER_PASSWORD) ImeAction.Next else ImeAction.Done,
+                    autoCorrectEnabled = false
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { if (smbAuthMode == SmbAuthMode.GUEST_ANONYMOUS) submitSmb() }
+                ),
+                colors = smbFieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -908,6 +999,11 @@ private fun StorageAndSmbTab(
                         onValueChange = { smbDomain = it },
                         label = { Text("Domain (Optional)") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            imeAction = ImeAction.Next,
+                            autoCorrectEnabled = false
+                        ),
+                        colors = smbFieldColors,
                         modifier = Modifier.weight(0.4f)
                     )
                     OutlinedTextField(
@@ -915,6 +1011,11 @@ private fun StorageAndSmbTab(
                         onValueChange = { smbUser = it },
                         label = { Text("Username") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            imeAction = ImeAction.Next,
+                            autoCorrectEnabled = false
+                        ),
+                        colors = smbFieldColors,
                         modifier = Modifier.weight(0.6f)
                     )
                 }
@@ -928,8 +1029,11 @@ private fun StorageAndSmbTab(
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
                         autoCorrectEnabled = false
                     ),
+                    keyboardActions = KeyboardActions(onDone = { submitSmb() }),
+                    colors = smbFieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -941,16 +1045,7 @@ private fun StorageAndSmbTab(
                 TvActionButton(
                     label = "Connect & Sync SMB Share",
                     accentColor = TvFocusAccent,
-                    onClick = {
-                        viewModel.saveAndTestSmbShare(
-                            hostIp = smbHost,
-                            shareAndPath = smbShare,
-                            authMode = smbAuthMode,
-                            domain = smbDomain,
-                            username = smbUser,
-                            password = smbPassword
-                        )
-                    }
+                    onClick = submitSmb
                 )
                 TvActionButton(
                     label = if (prefs.enableSmbSource) "✓ SMB Source Active" else "SMB Disabled",
@@ -1293,6 +1388,10 @@ private fun TvSetupGuideTab(
     onOpenSystemDreamSettings: () -> Unit,
     onLaunchPreview: () -> Unit
 ) {
+    val remoteScrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var remoteCardFocused by remember { mutableStateOf(false) }
+
     Row(
         modifier = Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -1341,9 +1440,17 @@ private fun TvSetupGuideTab(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .onFocusChanged { remoteCardFocused = it.isFocused || it.hasFocus }
+                .border(
+                    width = if (remoteCardFocused) 2.dp else 0.dp,
+                    color = if (remoteCardFocused) TvFocusAccent else Color.Transparent,
+                    shape = RoundedCornerShape(14.dp)
+                )
                 .background(TvSurfaceCard, RoundedCornerShape(14.dp))
+                .dpadScrollKeys(remoteScrollState, scope)
+                .focusable()
                 .padding(18.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(remoteScrollState),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
@@ -1368,15 +1475,16 @@ private fun TvSetupGuideTab(
 }
 
 /**
- * About Me & Nostr Zaps Screen featuring Primal (`primal.net/s`), full NPUB,
- * Lightning Address (`s@primal.net`), and Version/Build info, all fitting cleanly without clipping.
+ * About & Nostr screen featuring Primal (`primal.net/s`), full NPUB, Privacy summary,
+ * and flavor-specific secondary QR (Google Play Store in the Play build, Lightning Zap in GitHub).
  */
 @Composable
 private fun AboutMeNostrZapsTab() {
+    val context = LocalContext.current
+    val aboutCopy = remember(context) { FlavorAboutConfig.copy(context) }
     val npub = stringResource(R.string.nostr_npub)
     val primalUrl = stringResource(R.string.nostr_primal_url)
     val primalDisplay = stringResource(R.string.nostr_primal_display)
-    val lightningAddress = stringResource(R.string.nostr_lightning_address)
 
     val primalQrBitmap = remember(primalUrl) {
         QrCodeGenerator.generateQrBitmap(
@@ -1388,17 +1496,22 @@ private fun AboutMeNostrZapsTab() {
         )
     }
 
-    // The Play build has no zap (Play's payments policy); it keeps the Nostr follow.
-    val showZap = StoreFlavor.showLightningZap
-    val zapQrBitmap = if (!showZap) null else remember(lightningAddress) {
-        QrCodeGenerator.generateQrBitmap(
-            content = "lightning:$lightningAddress",
-            sizePx = 360,
-            quietZoneModules = 2,
-            foregroundColorArgb = 0xFFFDE047.toInt(),
-            backgroundColorArgb = 0xFF0F172A.toInt()
-        )
+    val secondaryQr = aboutCopy.secondaryQr
+    val secondaryQrBitmap = remember(secondaryQr) {
+        secondaryQr?.let { qr ->
+            QrCodeGenerator.generateQrBitmap(
+                content = qr.qrContent,
+                sizePx = 360,
+                quietZoneModules = 2,
+                foregroundColorArgb = qr.foregroundColorArgb,
+                backgroundColorArgb = 0xFF0F172A.toInt()
+            )
+        }
     }
+
+    val infoScrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var infoColumnFocused by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
@@ -1408,32 +1521,32 @@ private fun AboutMeNostrZapsTab() {
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left Column: Bio, Primal Profile, NPUB, and Version Info (scrollable so nothing is ever clipped)
+        // Left Column: Bio, Nostr Profile, NPUB, Privacy, and Version Info (D-Pad scrollable)
         Column(
             modifier = Modifier
                 .weight(1.25f)
                 .fillMaxHeight()
-                .verticalScroll(rememberScrollState()),
+                .onFocusChanged { infoColumnFocused = it.isFocused || it.hasFocus }
+                .border(
+                    width = if (infoColumnFocused) 2.dp else 0.dp,
+                    color = if (infoColumnFocused) TvFocusAccent else Color.Transparent,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                .dpadScrollKeys(infoScrollState, scope)
+                .focusable()
+                .padding(if (infoColumnFocused) 8.dp else 2.dp)
+                .verticalScroll(infoScrollState),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = if (showZap) "⚡ Enjoying TVFrame? Send a Zap on Nostr!" else "Enjoying TVFrame? Follow me on Nostr!",
-                    color = if (showZap) TvZapGold else TvFocusAccent,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
+            Text(
+                text = aboutCopy.headline,
+                color = Color(aboutCopy.headlineAccentHex),
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
 
             Text(
-                text = if (showZap) {
-                    "TVFrame is built for big-screen photography lovers. Follow me on Nostr via Primal or send a Lightning Zap if you enjoy the app!"
-                } else {
-                    "TVFrame is built for big-screen photography lovers. Follow me on Nostr via Primal for updates and to say hi!"
-                },
+                text = aboutCopy.introText,
                 color = TvTextPrimary,
                 fontSize = 13.sp,
                 lineHeight = 18.sp
@@ -1453,9 +1566,9 @@ private fun AboutMeNostrZapsTab() {
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
-                if (showZap) {
+                if (!aboutCopy.extraProfileLabel.isNullOrBlank() && !aboutCopy.extraProfileValue.isNullOrBlank()) {
                     Text(
-                        text = "⚡ Lightning Zap Address:  $lightningAddress",
+                        text = "${aboutCopy.extraProfileLabel}  ${aboutCopy.extraProfileValue}",
                         color = TvZapGold,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
@@ -1472,17 +1585,6 @@ private fun AboutMeNostrZapsTab() {
                     color = TvTextPrimary,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp
-                )
-            }
-
-            if (!StoreFlavor.allowAllFilesAccess) {
-                // Play build: no All Files Access, so some TVs can't read USB drives. Point people
-                // to me on Nostr instead (nothing about other download sources here).
-                Text(
-                    text = "💾 Need USB photo support on your TV? Message me on Nostr ($primalDisplay).",
-                    color = TvTextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
                 )
             }
 
@@ -1509,11 +1611,7 @@ private fun AboutMeNostrZapsTab() {
                     lineHeight = 15.sp
                 )
                 Text(
-                    text = if (StoreFlavor.showLightningZap) {
-                        "Full privacy policy: github.com/sumeet2025/tvframe/blob/main/PRIVACY.md"
-                    } else {
-                        "The full privacy policy is linked on TVFrame's Play Store page."
-                    },
+                    text = aboutCopy.privacyPolicyNote,
                     color = TvTextSecondary,
                     fontSize = 11.sp
                 )
@@ -1543,7 +1641,7 @@ private fun AboutMeNostrZapsTab() {
             }
         }
 
-        // Right Column: Side-by-Side QR Codes (Primal Profile + Instant Lightning Zap)
+        // Right Column: Side-by-Side QR Codes (Nostr on Primal + Play Store or Lightning Zap)
         Row(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1558,12 +1656,12 @@ private fun AboutMeNostrZapsTab() {
                 ) {
                     Image(
                         bitmap = primalQrBitmap,
-                        contentDescription = "Scan for Primal Profile",
+                        contentDescription = "Scan to Follow or Message on Nostr",
                         modifier = Modifier.size(140.dp)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Follow on Primal",
+                        text = "Follow on Nostr",
                         color = TvFocusAccent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
@@ -1576,28 +1674,29 @@ private fun AboutMeNostrZapsTab() {
                 }
             }
 
-            if (zapQrBitmap != null) {
+            if (secondaryQr != null && secondaryQrBitmap != null) {
+                val accent = Color(secondaryQr.accentColorHex)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .background(Color(0xFF090D16), RoundedCornerShape(12.dp))
-                        .border(2.dp, TvZapGold, RoundedCornerShape(12.dp))
+                        .border(2.dp, accent, RoundedCornerShape(12.dp))
                         .padding(12.dp)
                 ) {
                     Image(
-                        bitmap = zapQrBitmap,
-                        contentDescription = "Scan to Send Lightning Zap",
+                        bitmap = secondaryQrBitmap,
+                        contentDescription = secondaryQr.contentDescription,
                         modifier = Modifier.size(140.dp)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "⚡ Send a Zap",
-                        color = TvZapGold,
+                        text = secondaryQr.title,
+                        color = accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = lightningAddress,
+                        text = secondaryQr.subtitle,
                         color = TvTextSecondary,
                         fontSize = 11.sp
                     )
@@ -1789,10 +1888,11 @@ private fun SyncStatusCard(status: SyncStatus, scheduleLine: String) {
 private fun TvActionButton(
     label: String,
     accentColor: Color = TvTextPrimary,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .tvFocusableCard(cornerRadiusDp = 8)
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -1839,3 +1939,109 @@ private fun CardIconButton(
             .padding(horizontal = 6.dp, vertical = 2.dp)
     )
 }
+
+private data class ConfirmAction(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val onConfirm: () -> Unit
+)
+
+/**
+ * D-Pad confirmation modal for destructive bulk actions (Clear Non-Favorites, Delete All
+ * Favorites, Reset Seen History). Uses a real Dialog window so D-Pad focus cannot escape behind
+ * the modal, and defaults focus to Cancel so an accidental double-press won't wipe data.
+ */
+@Composable
+private fun TvConfirmDialog(
+    action: ConfirmAction,
+    onDismiss: () -> Unit
+) {
+    val cancelFocusRequester = remember { FocusRequester() }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        LaunchedEffect(action) {
+            runCatching { cancelFocusRequester.requestFocus() }
+        }
+
+        Column(
+            modifier = Modifier
+                .widthIn(min = 380.dp, max = 560.dp)
+                .background(TvSurfaceCard, RoundedCornerShape(16.dp))
+                .border(2.dp, TvFavoriteCoral, RoundedCornerShape(16.dp))
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = action.title,
+                color = TvTextPrimary,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = action.message,
+                color = TvTextSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
+            ) {
+                TvActionButton(
+                    label = "Cancel",
+                    accentColor = TvTextPrimary,
+                    modifier = Modifier.focusRequester(cancelFocusRequester),
+                    onClick = onDismiss
+                )
+                TvActionButton(
+                    label = action.confirmLabel,
+                    accentColor = TvFavoriteCoral,
+                    onClick = {
+                        onDismiss()
+                        action.onConfirm()
+                    }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Lets D-Pad Up/Down scroll a focusable read-only text column on Android TV when it overflows.
+ * At the top or bottom edge, the event is left unconsumed so focus moves back to the tabs or neighbor.
+ */
+private fun Modifier.dpadScrollKeys(
+    scrollState: ScrollState,
+    scope: kotlinx.coroutines.CoroutineScope,
+    stepPx: Int = 140
+): Modifier = onKeyEvent { event ->
+    if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onKeyEvent false
+    when (event.nativeKeyEvent.keyCode) {
+        KeyEvent.KEYCODE_DPAD_DOWN -> {
+            if (scrollState.value < scrollState.maxValue) {
+                scope.launch {
+                    scrollState.animateScrollTo((scrollState.value + stepPx).coerceAtMost(scrollState.maxValue))
+                }
+                true
+            } else {
+                false
+            }
+        }
+        KeyEvent.KEYCODE_DPAD_UP -> {
+            if (scrollState.value > 0) {
+                scope.launch {
+                    scrollState.animateScrollTo((scrollState.value - stepPx).coerceAtLeast(0))
+                }
+                true
+            } else {
+                false
+            }
+        }
+        else -> false
+    }
+}
+

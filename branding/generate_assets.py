@@ -1,4 +1,4 @@
-"""Regenerate launcher icons and TV banners from branding/logo-1024.png.
+"""Regenerate launcher icons, TV banners, and Play Store feature graphic from branding/logo-1024.png.
 Usage (from repo root): python3 branding/generate_assets.py   (needs Pillow)"""
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 import os, glob
@@ -18,7 +18,8 @@ def faded(size, inner):
     t = Image.new('RGBA', l.size, (0, 0, 0, 0)); t.paste(l, (0, 0), m)
     return t.resize((size, size), Image.LANCZOS)
 
-logo.resize((512, 512), Image.LANCZOS).save('branding/icon-512.png', optimize=True)
+# 32-bit RGBA PNG for Google Play Console hi-res app icon (512x512)
+logo.convert('RGBA').resize((512, 512), Image.LANCZOS).save('branding/icon-512.png', optimize=True)
 
 glyph = logo.crop((100, 100, 924, 924))  # the rounded-square glyph, tighter for small legacy icons
 for d, s in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}.items():
@@ -28,14 +29,17 @@ for d, s in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
     m = Image.new('L', big.size, 0); ImageDraw.Draw(m).ellipse([0, 0, s * 4 - 1, s * 4 - 1], fill=255)
     rnd = Image.new('RGBA', big.size, (0, 0, 0, 0)); rnd.paste(big, (0, 0), m)
     rnd.resize((s, s), Image.LANCZOS).save(f'{R}/mipmap-{d}/ic_launcher_round.png', optimize=True)
-    # Adaptive foreground: 108dp canvas, glyph sized to sit inside the ~66-72dp visible zone
+    # Adaptive foreground: 108dp canvas with transparent background over @color/ic_launcher_background
     fs = int(s * 108 / 48)
-    fg = Image.new('RGBA', (fs, fs), BG + (255,))
+    fg = Image.new('RGBA', (fs, fs), (0, 0, 0, 0))
     ls = int(fs * 0.86)
     fg.alpha_composite(faded(ls, 0.92), ((fs - ls) // 2, (fs - ls) // 2))
-    fg.convert('RGB').save(f'{R}/mipmap-{d}/ic_launcher_foreground.png', optimize=True)
+    fg.save(f'{R}/mipmap-{d}/ic_launcher_foreground.png', optimize=True)
 
-FONT = next(iter(glob.glob('/usr/share/fonts/**/Inter-VariableFont*.ttf', recursive=True)), None)
+FONT = next(iter(
+    glob.glob('/usr/share/fonts/**/Inter-VariableFont*.ttf', recursive=True)
+    + glob.glob('/usr/share/fonts/**/DejaVuSans-Bold.ttf', recursive=True)
+), None)
 def font(px):
     if not FONT: return ImageFont.load_default(px)
     f = ImageFont.truetype(FONT, px)
@@ -60,4 +64,5 @@ def banner(w, h, path):
 os.makedirs(f'{R}/drawable-xhdpi', exist_ok=True)
 banner(320, 180, f'{R}/drawable-xhdpi/tv_banner.png')
 banner(1280, 720, 'branding/tv-banner-1280x720.png')
+banner(1024, 500, 'branding/feature-graphic-1024x500.png')
 print('done')

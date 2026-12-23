@@ -90,8 +90,9 @@ class TVFrameApp : Application(), ImageLoaderFactory {
             syncStatusTracker = syncStatusTracker
         )
 
-        // USB hot-plug events are delivered by the manifest-declared UsbHotPlugReceiver
-        // (registering it again at runtime caused every event to be handled twice).
+        // Register UsbHotPlugReceiver dynamically so implicit USB/media broadcasts are delivered
+        // reliably on Android 11+ without exposing an unprotected manifest receiver.
+        registerUsbHotPlugReceiver()
         PrefetchWorker.schedulePeriodicPrefetch(this)
 
         // Keep a settings snapshot for code that can't suspend (Coil's disk cache setup)
@@ -106,6 +107,34 @@ class TVFrameApp : Application(), ImageLoaderFactory {
         }
     }
 
+    private fun registerUsbHotPlugReceiver() {
+        val receiver = com.nostr.tvframe.receiver.UsbHotPlugReceiver()
+        val mediaFilter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_MEDIA_MOUNTED)
+            addAction(android.content.Intent.ACTION_MEDIA_UNMOUNTED)
+            addAction(android.content.Intent.ACTION_MEDIA_EJECT)
+            addAction(android.content.Intent.ACTION_MEDIA_BAD_REMOVAL)
+            addAction(android.content.Intent.ACTION_MEDIA_REMOVED)
+            addDataScheme("file")
+        }
+        val usbFilter = android.content.IntentFilter().apply {
+            addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            receiver,
+            mediaFilter,
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+        )
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            receiver,
+            usbFilter,
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+        )
+    }
+
     /**
      * Dynamically configures Coil's DiskCache to use the external USB cache directory
      * when available and mounted, or seamlessly falls back to internal TV flash cache.
@@ -118,7 +147,7 @@ class TVFrameApp : Application(), ImageLoaderFactory {
                 val request = chain.request().newBuilder()
                     .header(
                         "User-Agent",
-                        "TVFrame/${BuildConfig.VERSION_NAME} (Android TV; https://primal.net/s; s@primal.net)"
+                        "TVFrame/${BuildConfig.VERSION_NAME} (Android TV; https://primal.net/s)"
                     )
                     .build()
                 chain.proceed(request)

@@ -85,6 +85,7 @@ android {
                 logger.warn("TVFrame: no keystore.properties found, release APK will be unsigned.")
             }
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

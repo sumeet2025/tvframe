@@ -2,7 +2,6 @@ package com.nostr.tvframe
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -12,11 +11,12 @@ import androidx.activity.viewModels
 import com.nostr.tvframe.ui.MainViewModel
 import com.nostr.tvframe.ui.screens.MainTvScreen
 import com.nostr.tvframe.ui.theme.TVFrameTheme
+import com.nostr.tvframe.util.AllFilesAccessHelper
 
 /**
  * Main Android TV Leanback Launcher Activity (`android.intent.category.LEANBACK_LAUNCHER`).
- * Integrates Android TV 12 Storage Access Framework (`OpenDocumentTree`), All-Files Access
- * permission intent for USB drives, and system Screensaver settings launcher.
+ * Integrates Storage Access Framework (`OpenDocumentTree`), flavor-gated All-Files Access
+ * (GitHub build only), and system Screensaver settings launcher.
  */
 class MainActivity : ComponentActivity() {
 
@@ -44,9 +44,10 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     onRequestUsbSafPicker = {
                         runCatching { usbTreePickerLauncher.launch(null) }
+                            .onFailure { viewModel.onUsbSafPickerUnavailable() }
                     },
                     onRequestAllFilesPermission = {
-                        openAllFilesAccessSettings()
+                        AllFilesAccessHelper.openSettings(this)
                     },
                     onOpenSystemDreamSettings = {
                         openAndroidTvDreamSettings()
@@ -61,28 +62,16 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshUsbAndCacheMetrics()
     }
 
-    private fun openAllFilesAccessSettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching {
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-                startActivity(intent)
-            }.onFailure {
-                runCatching {
-                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                }
-            }
-        }
-    }
-
     private fun openAndroidTvDreamSettings() {
         runCatching {
             startActivity(Intent(Settings.ACTION_DREAM_SETTINGS))
         }.onFailure {
             runCatching {
                 startActivity(Intent(Settings.ACTION_SETTINGS))
+            }.onFailure {
+                viewModel.showNotice(
+                    "Couldn't open TV Settings directly. Open Settings → System → Screen saver on your TV."
+                )
             }
         }
     }

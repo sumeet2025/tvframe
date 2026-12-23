@@ -453,6 +453,18 @@ class MainViewModel : ViewModel() {
         }
     }
 
+    fun onUsbSafPickerUnavailable() {
+        _statusToast.value = if (canRequestAllFilesAccess) {
+            "This TV doesn't include Android's folder picker. Use 'Grant All-Files Access' to read any USB folder, or connect a Network Share (SMB)."
+        } else {
+            "This TV doesn't include Android's folder picker. Put photos in Android/data/${app.packageName}/files on your USB drive, or connect a Network Share (SMB)."
+        }
+    }
+
+    fun showNotice(message: String) {
+        _statusToast.value = message
+    }
+
     fun updateCacheQuota(quotaMb: Int, useUsbForCache: Boolean) {
         viewModelScope.launch {
             prefsRepo.updateUsbConfiguration(
@@ -465,7 +477,7 @@ class MainViewModel : ViewModel() {
     }
 
     // SMB / NAS Configuration
-    fun getSavedSmbCredentials(): SmbCredentials = smbCredentialStore.getCredentials()
+    suspend fun loadSavedSmbCredentials(): SmbCredentials = smbCredentialStore.getCredentialsAsync()
 
     fun saveAndTestSmbShare(
         hostIp: String,
@@ -477,7 +489,11 @@ class MainViewModel : ViewModel() {
     ) {
         viewModelScope.launch {
             if (authMode == SmbAuthMode.USER_PASSWORD) {
-                smbCredentialStore.saveCredentials(domain, username, password)
+                val saved = smbCredentialStore.saveCredentialsAsync(domain, username, password)
+                if (!saved) {
+                    _statusToast.value = "Could not store encrypted SMB login on this TV's keystore."
+                    return@launch
+                }
             }
             prefsRepo.updateSmbConfiguration(
                 hostIp = hostIp,

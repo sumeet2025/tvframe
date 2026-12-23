@@ -9,9 +9,9 @@ import com.nostr.tvframe.TVFrameApp
 import kotlinx.coroutines.launch
 
 /**
- * BroadcastReceiver listening for sudden USB mass-storage removal (`MEDIA_EJECT`,
- * `MEDIA_UNMOUNTED`, `MEDIA_BAD_REMOVAL`, `USB_DEVICE_DETACHED`) while the app or
- * DreamService screensaver is running. Immediately triggers fallback to internal TV
+ * Dynamically registered BroadcastReceiver listening for USB mass-storage mount and removal
+ * (`MEDIA_EJECT`, `MEDIA_UNMOUNTED`, `MEDIA_BAD_REMOVAL`, `USB_DEVICE_DETACHED`) while the
+ * app or DreamService screensaver is running. Immediately triggers fallback to internal TV
  * storage and removes stale non-favorited USB entries without crashing.
  */
 class UsbHotPlugReceiver : BroadcastReceiver() {
@@ -29,8 +29,13 @@ class UsbHotPlugReceiver : BroadcastReceiver() {
             UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                 Log.w(TAG, "USB storage detached ($action at $dataPath). Falling back to internal storage.")
                 app.usbStorageDataSource.onUsbUnpluggedEvent(dataPath)
+                val pendingResult = goAsync()
                 app.applicationScope.launch {
-                    app.database.photoDao().removeTemporaryUsbEntries()
+                    try {
+                        app.database.photoDao().removeTemporaryUsbEntries()
+                    } finally {
+                        pendingResult.finish()
+                    }
                 }
             }
 
@@ -38,8 +43,13 @@ class UsbHotPlugReceiver : BroadcastReceiver() {
             UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                 Log.i(TAG, "USB storage attached ($action at $dataPath).")
                 app.usbStorageDataSource.onUsbMountedEvent(dataPath)
+                val pendingResult = goAsync()
                 app.applicationScope.launch {
-                    app.usbStorageDataSource.verifyUsbMountOrFallback()
+                    try {
+                        app.usbStorageDataSource.verifyUsbMountOrFallback()
+                    } finally {
+                        pendingResult.finish()
+                    }
                 }
             }
         }
